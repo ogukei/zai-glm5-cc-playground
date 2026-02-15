@@ -11,15 +11,25 @@ use serde_json::Value;
 struct Cli {
     /// The prompt to send
     prompt: String,
+
+    /// Enable debug output to stderr
+    #[arg(long, default_value_t = false)]
+    debug: bool,
 }
 
 fn main() {
     let cli = Cli::parse();
+    let debug = cli.debug;
 
     let api_key = std::env::var("ZAI_API_KEY").unwrap_or_else(|_| {
         eprintln!("Error: ZAI_API_KEY environment variable is required.");
         std::process::exit(1);
     });
+
+    if debug {
+        eprintln!("[DEBUG] ZAI_API_KEY length: {}", api_key.len());
+        eprintln!("[DEBUG] Spawning claude with args: -p {:?} --output-format stream-json --verbose --dangerously-skip-permissions", cli.prompt);
+    }
 
     let mut child = Command::new("claude")
         .args([
@@ -28,14 +38,16 @@ fn main() {
             "--output-format",
             "stream-json",
             "--verbose",
+            "--include-partial-messages",
             "--dangerously-skip-permissions",
         ])
         .env("ANTHROPIC_BASE_URL", "https://api.z.ai/api/anthropic")
         .env("ANTHROPIC_AUTH_TOKEN", &api_key)
         .env("ANTHROPIC_MODEL", "glm-5")
         .env("DISABLE_AUTOUPDATER", "1")
+        .env("API_TIMEOUT_MS", "3000000")
         .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
+        .stderr(Stdio::piped())
         .spawn()
         .unwrap_or_else(|e| {
             eprintln!("Error: Failed to spawn claude: {}", e);
@@ -43,31 +55,105 @@ fn main() {
         });
 
     let stdout = child.stdout.take().expect("failed to capture stdout");
-    let reader = BufReader::new(stdout);
+    let stderr = child.stderr.take().expect("failed to capture stderr");
 
+    // Spawn a thread to read stderr and forward/display it
+    let debug_stderr = debug;
+    let stderr_thread = std::thread::spawn(move || {
+        let reader = BufReader::new(stderr);
+        let mut stderr_output = String::new();
+        for line in reader.lines() {
+            match line {
+                Ok(l) => {
+                    if debug_stderr {
+                        eprintln!("[DEBUG][claude stderr] {}", l);
+                    }
+                    stderr_output.push_str(&l);
+                    stderr_output.push('\n');
+                }
+                Err(e) => {
+                    if debug_stderr {
+                        eprintln!("[DEBUG][claude stderr read error] {}", e);
+                    }
+                    break;
+                }
+            }
+        }
+        stderr_output
+    });
+
+    let reader = BufReader::new(stdout);
     let mut in_thinking = false;
+    let mut line_count = 0;
+    let mut parsed_count = 0;
 
     for line in reader.lines() {
         let line = match line {
             Ok(l) => l,
-            Err(_) => break,
+            Err(e) => {
+                if debug {
+                    eprintln!("[DEBUG] stdout read error: {}", e);
+                }
+                break;
+            }
         };
+
+        line_count += 1;
 
         if line.is_empty() {
             continue;
         }
 
+        if debug {
+            // Truncate long lines for readability
+            let display = if line.len() > 200 {
+                format!("{}...({}B)", &line[..200], line.len())
+            } else {
+                line.clone()
+            };
+            eprintln!("[DEBUG][line {}] {}", line_count, display);
+        }
+
         let json: Value = match serde_json::from_str(&line) {
             Ok(v) => v,
-            Err(_) => continue,
+            Err(e) => {
+                if debug {
+                    eprintln!("[DEBUG] JSON parse error at line {}: {}", line_count, e);
+                    let snippet = if line.len() > 100 { &line[..100] } else { &line };
+                    eprintln!("[DEBUG] Raw line: {:?}", snippet);
+                }
+                continue;
+            }
         };
 
-        match json["type"].as_str() {
-            Some("stream_event") => {
+        parsed_count += 1;
+        let event_type = json["type"].as_str().unwrap_or("(none)");
+
+        if debug {
+            eprintln!("[DEBUG] Event type: {}", event_type);
+        }
+
+        match event_type {
+            "system" => {
+                if debug {
+                    let subtype = json["subtype"].as_str().unwrap_or("(none)");
+                    eprintln!("[DEBUG] System event: subtype={}", subtype);
+                }
+            }
+            "stream_event" => {
                 let event = &json["event"];
-                match event["type"].as_str() {
-                    Some("content_block_start") => {
+                let inner_type = event["type"].as_str().unwrap_or("(none)");
+
+                if debug {
+                    eprintln!("[DEBUG] Stream event inner type: {}", inner_type);
+                }
+
+                match inner_type {
+                    "content_block_start" => {
                         let block_type = event["content_block"]["type"].as_str();
+                        if debug {
+                            eprintln!("[DEBUG] content_block_start: block_type={:?}", block_type);
+                        }
                         if block_type == Some("thinking") {
                             in_thinking = true;
                             eprint!("{}", "[Thinking] ".dimmed());
@@ -81,48 +167,112 @@ fn main() {
                             in_thinking = false;
                         }
                     }
-                    Some("content_block_delta") => {
+                    "content_block_delta" => {
                         let delta = &event["delta"];
-                        match delta["type"].as_str() {
-                            Some("thinking_delta") => {
+                        let delta_type = delta["type"].as_str().unwrap_or("(none)");
+                        match delta_type {
+                            "thinking_delta" => {
                                 if let Some(text) = delta["thinking"].as_str() {
                                     eprint!("{}", text.dimmed());
                                     std::io::stderr().flush().ok();
                                 }
                             }
-                            Some("text_delta") => {
+                            "text_delta" => {
                                 if let Some(text) = delta["text"].as_str() {
                                     print!("{}", text);
                                     std::io::stdout().flush().ok();
                                 }
                             }
-                            _ => {}
+                            _ => {
+                                if debug {
+                                    eprintln!("[DEBUG] Unknown delta type: {}", delta_type);
+                                }
+                            }
                         }
                     }
-                    Some("message_stop") => {
+                    "message_stop" => {
                         println!();
                     }
-                    _ => {}
+                    _ => {
+                        if debug {
+                            eprintln!("[DEBUG] Unhandled stream event: {}", inner_type);
+                        }
+                    }
                 }
             }
-            Some("result") => {
-                if json["is_error"].as_bool() == Some(true) {
+            "assistant" => {
+                if debug {
+                    eprintln!("[DEBUG] Assistant message received");
+                }
+                // GLM-5 may return the full response as a single assistant message
+                // instead of streaming content_block_delta events
+                if let Some(content) = json["message"]["content"].as_array() {
+                    for block in content {
+                        match block["type"].as_str() {
+                            Some("thinking") => {
+                                if let Some(text) = block["thinking"].as_str() {
+                                    eprint!("{}", "[Thinking] ".dimmed());
+                                    eprint!("{}", text.dimmed());
+                                    eprintln!();
+                                    eprintln!("{}", "---".dimmed());
+                                    std::io::stderr().flush().ok();
+                                }
+                            }
+                            Some("text") => {
+                                if let Some(text) = block["text"].as_str() {
+                                    println!("{}", text);
+                                    std::io::stdout().flush().ok();
+                                }
+                            }
+                            _ => {
+                                if debug {
+                                    eprintln!("[DEBUG] Unknown content block type: {:?}", block["type"]);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            "result" => {
+                let is_error = json["is_error"].as_bool() == Some(true);
+                if debug {
+                    let subtype = json["subtype"].as_str().unwrap_or("(none)");
+                    eprintln!("[DEBUG] Result: subtype={}, is_error={}", subtype, is_error);
+                }
+                if is_error {
                     if let Some(result) = json["result"].as_str() {
                         eprintln!("Error: {}", result);
                         std::process::exit(1);
                     }
                 }
             }
-            _ => {}
+            _ => {
+                if debug {
+                    eprintln!("[DEBUG] Unknown top-level type: {}", event_type);
+                }
+            }
         }
     }
+
+    if debug {
+        eprintln!("[DEBUG] Finished reading stdout. Lines: {}, Parsed: {}", line_count, parsed_count);
+    }
+
+    let stderr_output = stderr_thread.join().unwrap_or_default();
 
     let status = child.wait().unwrap_or_else(|e| {
         eprintln!("Error: Failed to wait for claude: {}", e);
         std::process::exit(1);
     });
 
+    if debug {
+        eprintln!("[DEBUG] claude exit code: {:?}", status.code());
+    }
+
     if !status.success() {
+        if !stderr_output.is_empty() {
+            eprintln!("{}", stderr_output);
+        }
         std::process::exit(status.code().unwrap_or(1));
     }
 }
