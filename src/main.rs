@@ -84,6 +84,7 @@ fn main() {
 
     let reader = BufReader::new(stdout);
     let mut in_thinking = false;
+    let mut has_streamed = false;
     let mut line_count = 0;
     let mut parsed_count = 0;
 
@@ -173,12 +174,14 @@ fn main() {
                         match delta_type {
                             "thinking_delta" => {
                                 if let Some(text) = delta["thinking"].as_str() {
+                                    has_streamed = true;
                                     eprint!("{}", text.dimmed());
                                     std::io::stderr().flush().ok();
                                 }
                             }
                             "text_delta" => {
                                 if let Some(text) = delta["text"].as_str() {
+                                    has_streamed = true;
                                     print!("{}", text);
                                     std::io::stdout().flush().ok();
                                 }
@@ -202,10 +205,10 @@ fn main() {
             }
             "assistant" => {
                 if debug {
-                    eprintln!("[DEBUG] Assistant message received");
+                    eprintln!("[DEBUG] Assistant message received (has_streamed={})", has_streamed);
                 }
-                // GLM-5 may return the full response as a single assistant message
-                // instead of streaming content_block_delta events
+                // Only print from assistant message if we didn't get streaming deltas
+                if !has_streamed {
                 if let Some(content) = json["message"]["content"].as_array() {
                     for block in content {
                         match block["type"].as_str() {
@@ -231,6 +234,7 @@ fn main() {
                             }
                         }
                     }
+                }
                 }
             }
             "result" => {
