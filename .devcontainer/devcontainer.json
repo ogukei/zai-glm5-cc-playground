@@ -1,0 +1,16 @@
+{
+  "name": "zai-glm5-cli",
+  "dockerComposeFile": "../docker-compose.yml",
+  "service": "app",
+  "workspaceFolder": "/workspace",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "rust-lang.rust-analyzer"
+      ]
+    }
+  },
+  "remoteEnv": {
+    "ZAI_API_KEY": "${localEnv:ZAI_API_KEY}"
+  }
+}
