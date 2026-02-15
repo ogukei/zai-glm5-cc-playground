@@ -1,6 +1,8 @@
 # zai-glm5-cli
 
-z.AI GLM-5 Streaming Thinking CLI in Rust.
+Stream Claude Code output via z.AI GLM-5 with real-time display in Rust.
+
+Runs `claude -p` with `stream-json` format internally, parsing the NDJSON output and displaying text in real-time. Thinking output is displayed in gray on stderr.
 
 ## Prerequisites
 
@@ -13,21 +15,9 @@ z.AI GLM-5 Streaming Thinking CLI in Rust.
 docker compose build
 ```
 
-## Usage
+## Run
 
 ```bash
 export ZAI_API_KEY="your-key"
 docker compose run --rm app cargo run -- "explain how quantum computer works"
 ```
-
-### Options
-
-```bash
-# Custom thinking budget (default: 16000)
-docker compose run --rm app cargo run -- --budget 8000 "your prompt"
-
-# Custom max output tokens (default: 20000)
-docker compose run --rm app cargo run -- --max-tokens 30000 "your prompt"
-```
-
-Thinking output is displayed in gray on stderr. Text output goes to stdout.
