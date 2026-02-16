@@ -12,13 +12,13 @@ Runs `claude -p` with `stream-json` format internally, parsing the NDJSON output
 ## Setup
 
 ```bash
-export ZAI_API_KEY="your-key"
 docker compose build
 ```
 
 ## Run
 
 ```bash
+export ZAI_API_KEY="your-key"
 docker compose run --rm app "explain how quantum computer works"
 ```
 
