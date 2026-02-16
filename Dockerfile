@@ -8,4 +8,6 @@ WORKDIR /workspace
 COPY --chown=vscode:vscode . .
 RUN cargo build --release
 
-ENTRYPOINT ["./target/release/zai-glm5-cli"]
+WORKDIR /home/vscode/workspace
+
+ENTRYPOINT ["/workspace/target/release/zai-glm5-cli"]

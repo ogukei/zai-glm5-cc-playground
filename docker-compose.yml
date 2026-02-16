@@ -3,7 +3,9 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    working_dir: /workspace
+    volumes:
+      - ./.workspace:/home/vscode/workspace:cached
+    working_dir: /home/vscode/workspace
     environment:
       - ZAI_API_KEY=${ZAI_API_KEY}
     init: true
