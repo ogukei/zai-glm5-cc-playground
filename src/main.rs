@@ -57,6 +57,9 @@ fn start_timer(
     let name = tool_name.to_string();
     *handle = Some(std::thread::spawn(move || {
         let start = Instant::now();
+        // Print 0s immediately
+        eprint!("\r{}", format!("[{}] 0s", name).dimmed());
+        std::io::stderr().flush().ok();
         let mut last_printed = 0;
         loop {
             std::thread::sleep(Duration::from_millis(200));
