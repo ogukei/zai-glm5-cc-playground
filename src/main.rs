@@ -1,8 +1,8 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use clap::Parser;
 use colored::Colorize;
@@ -32,6 +32,46 @@ fn kill_child_and_exit(child_pid: &AtomicU32) -> ! {
         unsafe { libc::kill(raw_pid as i32, libc::SIGKILL); }
     }
     unsafe { libc::_exit(130); }
+}
+
+fn stop_timer(
+    running: &AtomicBool,
+    handle: &mut Option<std::thread::JoinHandle<()>>,
+) {
+    running.store(false, Ordering::Relaxed);
+    if let Some(h) = handle.take() {
+        h.join().ok();
+    }
+    eprint!("\r{}\r", " ".repeat(50));
+    std::io::stderr().flush().ok();
+}
+
+fn start_timer(
+    running: &Arc<AtomicBool>,
+    handle: &mut Option<std::thread::JoinHandle<()>>,
+    tool_name: &str,
+) {
+    stop_timer(running, handle);
+    running.store(true, Ordering::Relaxed);
+    let flag = Arc::clone(running);
+    let name = tool_name.to_string();
+    *handle = Some(std::thread::spawn(move || {
+        let start = Instant::now();
+        let mut last_printed = 0;
+        loop {
+            std::thread::sleep(Duration::from_millis(200));
+            if !flag.load(Ordering::Relaxed) {
+                break;
+            }
+            let secs = start.elapsed().as_secs();
+            if secs > last_printed {
+                last_printed = secs;
+                let msg = format!("[Tool: {}] {}s", name, secs);
+                eprint!("\r{}", msg.dimmed());
+                std::io::stderr().flush().ok();
+            }
+        }
+    }));
 }
 
 fn main() {
@@ -154,6 +194,10 @@ fn main() {
     let mut has_streamed = false;
     let mut line_count = 0;
     let mut parsed_count = 0;
+    let mut last_tool_name: Option<String> = None;
+    let mut tool_used_in_turn = false;
+    let timer_running = Arc::new(AtomicBool::new(false));
+    let mut timer_handle: Option<std::thread::JoinHandle<()>> = None;
 
     for line in reader.lines() {
         let line = match line {
@@ -167,6 +211,12 @@ fn main() {
         };
 
         line_count += 1;
+
+        // Stop elapsed timer if running (new event arrived)
+        if timer_running.load(Ordering::Relaxed) {
+            stop_timer(&timer_running, &mut timer_handle);
+        }
+
         let elapsed = t0.elapsed();
 
         if line.is_empty() {
@@ -269,6 +319,10 @@ fn main() {
                 }
 
                 match inner_type {
+                    "message_start" => {
+                        tool_used_in_turn = false;
+                        last_tool_name = None;
+                    }
                     "content_block_start" => {
                         let block_type = event["content_block"]["type"].as_str();
                         if debug {
@@ -288,6 +342,8 @@ fn main() {
                             }
                             in_thinking = false;
                             in_tool = true;
+                            last_tool_name = Some(tool_name.to_string());
+                            tool_used_in_turn = true;
                             eprintln!();
                             eprint!("{}", format!("[Tool: {}] ", tool_name).dimmed());
                             std::io::stderr().flush().ok();
@@ -344,6 +400,11 @@ fn main() {
                     }
                     "message_stop" => {
                         println!();
+                        if tool_used_in_turn {
+                            if let Some(ref name) = last_tool_name {
+                                start_timer(&timer_running, &mut timer_handle, name);
+                            }
+                        }
                     }
                     _ => {
                         if debug {
@@ -412,6 +473,9 @@ fn main() {
             }
         }
     }
+
+    // Clean up timer if still running after loop ends
+    stop_timer(&timer_running, &mut timer_handle);
 
     if debug {
         eprintln!("[DEBUG] Finished reading stdout. Lines: {}, Parsed: {}", line_count, parsed_count);
