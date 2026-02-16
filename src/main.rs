@@ -66,7 +66,7 @@ fn start_timer(
             let secs = start.elapsed().as_secs();
             if secs > last_printed {
                 last_printed = secs;
-                let msg = format!("[Tool: {}] {}s", name, secs);
+                let msg = format!("[{}] {}s", name, secs);
                 eprint!("\r{}", msg.dimmed());
                 std::io::stderr().flush().ok();
             }
@@ -198,6 +198,9 @@ fn main() {
     let mut tool_used_in_turn = false;
     let timer_running = Arc::new(AtomicBool::new(false));
     let mut timer_handle: Option<std::thread::JoinHandle<()>> = None;
+
+    // Show elapsed timer while waiting for first model response
+    start_timer(&timer_running, &mut timer_handle, "Waiting");
 
     for line in reader.lines() {
         let line = match line {
@@ -401,7 +404,7 @@ fn main() {
                         println!();
                         if tool_used_in_turn {
                             if let Some(ref name) = last_tool_name {
-                                start_timer(&timer_running, &mut timer_handle, name);
+                                start_timer(&timer_running, &mut timer_handle, &format!("Tool: {}", name));
                             }
                         }
                     }
