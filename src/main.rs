@@ -2,6 +2,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
+use std::time::Instant;
 
 use clap::Parser;
 use colored::Colorize;
@@ -19,6 +20,10 @@ struct Cli {
     /// Enable debug output to stderr
     #[arg(long, default_value_t = false)]
     debug: bool,
+
+    /// Write timestamped trace log to .workspace/trace.log
+    #[arg(long, default_value_t = false)]
+    trace: bool,
 }
 
 fn kill_child_and_exit(child_pid: &AtomicU32) -> ! {
@@ -54,6 +59,18 @@ fn main() {
             std::process::exit(1);
         }
     };
+
+    let trace = cli.trace;
+    let mut trace_file = if trace {
+        let path = std::path::Path::new("trace.log");
+        Some(std::fs::File::create(path).unwrap_or_else(|e| {
+            eprintln!("Error: Failed to create trace.log: {}", e);
+            std::process::exit(1);
+        }))
+    } else {
+        None
+    };
+    let t0 = Instant::now();
 
     if debug {
         eprintln!("[DEBUG] ZAI_API_KEY length: {}", api_key.len());
@@ -150,9 +167,61 @@ fn main() {
         };
 
         line_count += 1;
+        let elapsed = t0.elapsed();
 
         if line.is_empty() {
             continue;
+        }
+
+        // Write timestamped trace entry
+        if let Some(ref mut f) = trace_file {
+            let secs = elapsed.as_secs();
+            let micros = elapsed.subsec_micros();
+            // Extract event type and delta type for concise log
+            let json_peek: Option<Value> = serde_json::from_str(&line).ok();
+            let tag = match json_peek.as_ref().and_then(|v| v["type"].as_str()) {
+                Some("stream_event") => {
+                    let inner = json_peek.as_ref()
+                        .and_then(|v| v["event"]["type"].as_str())
+                        .unwrap_or("?");
+                    let detail = match inner {
+                        "content_block_start" => {
+                            let bt = json_peek.as_ref()
+                                .and_then(|v| v["event"]["content_block"]["type"].as_str())
+                                .unwrap_or("?");
+                            format!("content_block_start:{}", bt)
+                        }
+                        "content_block_delta" => {
+                            let dt = json_peek.as_ref()
+                                .and_then(|v| v["event"]["delta"]["type"].as_str())
+                                .unwrap_or("?");
+                            let snippet = match dt {
+                                "thinking_delta" => {
+                                    let t = json_peek.as_ref()
+                                        .and_then(|v| v["event"]["delta"]["thinking"].as_str())
+                                        .unwrap_or("");
+                                    let trunc: String = t.chars().take(60).collect();
+                                    format!(" {:?}", trunc)
+                                }
+                                "text_delta" => {
+                                    let t = json_peek.as_ref()
+                                        .and_then(|v| v["event"]["delta"]["text"].as_str())
+                                        .unwrap_or("");
+                                    let trunc: String = t.chars().take(60).collect();
+                                    format!(" {:?}", trunc)
+                                }
+                                _ => String::new(),
+                            };
+                            format!("content_block_delta:{}{}", dt, snippet)
+                        }
+                        _ => inner.to_string(),
+                    };
+                    format!("stream_event/{}", detail)
+                }
+                Some(t) => t.to_string(),
+                None => "parse_error".to_string(),
+            };
+            writeln!(f, "[{:>4}.{:06}] line={:<5} len={:<6} {}", secs, micros, line_count, line.len(), tag).ok();
         }
 
         if debug {

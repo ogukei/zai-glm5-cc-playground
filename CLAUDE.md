@@ -24,6 +24,7 @@ docker compose --profile dev run --rm dev cargo check
 - Spawns `claude` CLI as subprocess with `--output-format stream-json`
 - Parses NDJSON lines: `system`, `stream_event`, `assistant`, `result`
 - Streams thinking to stderr (dimmed), tool use progress to stderr (dimmed), text to stdout
+- `--trace` flag writes timestamped NDJSON event log to `trace.log` (microsecond precision)
 - Signal handling (SIGINT/SIGTERM) + stdin EOF monitor for Ctrl-C in Docker
 - Binary built at `/workspace`, working directory at `/home/vscode/workspace`
 - `.workspace/` on host is mounted for persistent file storage (gitignored)
