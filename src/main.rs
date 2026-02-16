@@ -69,6 +69,8 @@ fn main() {
             "--verbose",
             "--include-partial-messages",
             "--dangerously-skip-permissions",
+            "--max-thinking-tokens",
+            "31999",
         ])
         .env("ANTHROPIC_BASE_URL", "https://api.z.ai/api/anthropic")
         .env("ANTHROPIC_AUTH_TOKEN", &api_key)
