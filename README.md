@@ -9,22 +9,23 @@ Runs `claude -p` with `stream-json` format internally, parsing the NDJSON output
 - Docker
 - [z.AI API key](https://z.ai/model-api)
 
-## Build
+## Setup
 
 ```bash
+export ZAI_API_KEY="your-key"
 docker compose build
 ```
 
 ## Run
 
 ```bash
-ZAI_API_KEY="your-key" docker compose run --rm app "explain how quantum computer works"
+docker compose run --rm app "explain how quantum computer works"
 ```
 
 Debug mode:
 
 ```bash
-ZAI_API_KEY="your-key" docker compose run --rm app --debug "explain how quantum computer works"
+docker compose run --rm app --debug "explain how quantum computer works"
 ```
 
 ## Development
@@ -36,7 +37,7 @@ The `dev` profile provides a development environment with volume-mounted source 
 docker compose --profile dev run --rm dev bash
 
 # Build and run during development
-ZAI_API_KEY="your-key" docker compose --profile dev run --rm dev cargo run -- "your prompt"
+docker compose --profile dev run --rm dev cargo run -- "your prompt"
 ```
 
 ## Project Structure
