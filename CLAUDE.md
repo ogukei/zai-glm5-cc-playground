@@ -7,8 +7,9 @@ Rust CLI that wraps Claude Code CLI (`claude -p`) to stream GLM-5 model response
 ## Build & Run
 
 ```bash
+export ZAI_API_KEY="your-key"
 docker compose build
-ZAI_API_KEY="your-key" docker compose run --rm app "prompt"
+docker compose run --rm app "prompt"
 ```
 
 ## Development
@@ -24,7 +25,10 @@ docker compose --profile dev run --rm dev cargo check
 - Parses NDJSON lines: `system`, `stream_event`, `assistant`, `result`
 - Streams thinking to stderr (dimmed), text to stdout
 - Signal handling (SIGINT/SIGTERM) + stdin EOF monitor for Ctrl-C in Docker
-- `Dockerfile` for production (COPY + build + ENTRYPOINT), `.devcontainer/Dockerfile` for development
+- Binary built at `/workspace`, working directory at `/home/vscode/workspace`
+- `.workspace/` on host is mounted for persistent file storage (gitignored)
+- `Dockerfile` for production, `.devcontainer/Dockerfile` for development
+- Docker Compose profiles: default = production, `--profile dev` = development
 
 ## Key Dependencies
 
