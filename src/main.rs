@@ -21,6 +21,14 @@ struct Cli {
     debug: bool,
 }
 
+fn kill_child_and_exit(child_pid: &AtomicU32) -> ! {
+    let raw_pid = child_pid.load(Ordering::Relaxed);
+    if raw_pid != 0 {
+        unsafe { libc::kill(raw_pid as i32, libc::SIGKILL); }
+    }
+    unsafe { libc::_exit(130); }
+}
+
 fn main() {
     let cli = Cli::parse();
     let debug = cli.debug;
@@ -33,12 +41,8 @@ fn main() {
         let mut signals = Signals::new([SIGINT, SIGTERM])
             .expect("Failed to register signal handlers");
         std::thread::spawn(move || {
-            if let Some(_sig) = signals.forever().next() {
-                let raw_pid = pid.load(Ordering::Relaxed);
-                if raw_pid != 0 {
-                    unsafe { libc::kill(raw_pid as i32, libc::SIGKILL); }
-                }
-                unsafe { libc::_exit(130); }
+            if signals.forever().next().is_some() {
+                kill_child_and_exit(&pid);
             }
         });
     }
@@ -90,11 +94,7 @@ fn main() {
                     Ok(_) => continue,
                 }
             }
-            let raw_pid = pid.load(Ordering::Relaxed);
-            if raw_pid != 0 {
-                unsafe { libc::kill(raw_pid as i32, libc::SIGKILL); }
-            }
-            unsafe { libc::_exit(130); }
+            kill_child_and_exit(&pid);
         });
     }
 
@@ -253,32 +253,32 @@ fn main() {
                 }
                 // Only print from assistant message if we didn't get streaming deltas
                 if !has_streamed {
-                if let Some(content) = json["message"]["content"].as_array() {
-                    for block in content {
-                        match block["type"].as_str() {
-                            Some("thinking") => {
-                                if let Some(text) = block["thinking"].as_str() {
-                                    eprint!("{}", "[Thinking] ".dimmed());
-                                    eprint!("{}", text.dimmed());
-                                    eprintln!();
-                                    eprintln!("{}", "---".dimmed());
-                                    std::io::stderr().flush().ok();
+                    if let Some(content) = json["message"]["content"].as_array() {
+                        for block in content {
+                            match block["type"].as_str() {
+                                Some("thinking") => {
+                                    if let Some(text) = block["thinking"].as_str() {
+                                        eprint!("{}", "[Thinking] ".dimmed());
+                                        eprint!("{}", text.dimmed());
+                                        eprintln!();
+                                        eprintln!("{}", "---".dimmed());
+                                        std::io::stderr().flush().ok();
+                                    }
                                 }
-                            }
-                            Some("text") => {
-                                if let Some(text) = block["text"].as_str() {
-                                    println!("{}", text);
-                                    std::io::stdout().flush().ok();
+                                Some("text") => {
+                                    if let Some(text) = block["text"].as_str() {
+                                        println!("{}", text);
+                                        std::io::stdout().flush().ok();
+                                    }
                                 }
-                            }
-                            _ => {
-                                if debug {
-                                    eprintln!("[DEBUG] Unknown content block type: {:?}", block["type"]);
+                                _ => {
+                                    if debug {
+                                        eprintln!("[DEBUG] Unknown content block type: {:?}", block["type"]);
+                                    }
                                 }
                             }
                         }
                     }
-                }
                 }
             }
             "result" => {
