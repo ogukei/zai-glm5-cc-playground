@@ -8,4 +8,5 @@ services:
     working_dir: /workspace
     environment:
       - ZAI_API_KEY=${ZAI_API_KEY}
+    init: true
     command: sleep infinity

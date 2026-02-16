@@ -1,9 +1,13 @@
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Arc;
 
 use clap::Parser;
 use colored::Colorize;
 use serde_json::Value;
+use signal_hook::consts::{SIGINT, SIGTERM};
+use signal_hook::iterator::Signals;
 
 #[derive(Parser)]
 #[command(name = "zai-glm5-cli")]
@@ -20,6 +24,24 @@ struct Cli {
 fn main() {
     let cli = Cli::parse();
     let debug = cli.debug;
+
+    // Signal handling for graceful shutdown (critical for PID 1 in Docker)
+    let child_pid: Arc<AtomicU32> = Arc::new(AtomicU32::new(0));
+
+    {
+        let pid = Arc::clone(&child_pid);
+        let mut signals = Signals::new([SIGINT, SIGTERM])
+            .expect("Failed to register signal handlers");
+        std::thread::spawn(move || {
+            if let Some(_sig) = signals.forever().next() {
+                let raw_pid = pid.load(Ordering::Relaxed);
+                if raw_pid != 0 {
+                    unsafe { libc::kill(raw_pid as i32, libc::SIGKILL); }
+                }
+                unsafe { libc::_exit(130); }
+            }
+        });
+    }
 
     let api_key = std::env::var("ZAI_API_KEY").unwrap_or_else(|_| {
         eprintln!("Error: ZAI_API_KEY environment variable is required.");
@@ -46,6 +68,7 @@ fn main() {
         .env("ANTHROPIC_MODEL", "glm-5")
         .env("DISABLE_AUTOUPDATER", "1")
         .env("API_TIMEOUT_MS", "3000000")
+        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -53,6 +76,27 @@ fn main() {
             eprintln!("Error: Failed to spawn claude: {}", e);
             std::process::exit(1);
         });
+
+    child_pid.store(child.id(), Ordering::Relaxed);
+
+    // Monitor stdin for closure (handles Docker Compose detach on Ctrl-C)
+    if unsafe { libc::isatty(libc::STDIN_FILENO) } != 0 {
+        let pid = Arc::clone(&child_pid);
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 256];
+            loop {
+                match std::io::stdin().read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => continue,
+                }
+            }
+            let raw_pid = pid.load(Ordering::Relaxed);
+            if raw_pid != 0 {
+                unsafe { libc::kill(raw_pid as i32, libc::SIGKILL); }
+            }
+            unsafe { libc::_exit(130); }
+        });
+    }
 
     let stdout = child.stdout.take().expect("failed to capture stdout");
     let stderr = child.stderr.take().expect("failed to capture stderr");
