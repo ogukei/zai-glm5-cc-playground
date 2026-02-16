@@ -7,7 +7,7 @@ Runs `claude -p` with `stream-json` format internally, parsing the NDJSON output
 ## Prerequisites
 
 - Docker
-- [z.AI API key](https://z.ai/model-api)
+- [z.AI API key](https://z.ai/manage-apikey/apikey-list)
 
 ## Setup
 
