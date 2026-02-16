@@ -212,11 +212,6 @@ fn main() {
 
         line_count += 1;
 
-        // Stop elapsed timer if running (new event arrived)
-        if timer_running.load(Ordering::Relaxed) {
-            stop_timer(&timer_running, &mut timer_handle);
-        }
-
         let elapsed = t0.elapsed();
 
         if line.is_empty() {
@@ -320,6 +315,10 @@ fn main() {
 
                 match inner_type {
                     "message_start" => {
+                        // Stop elapsed timer — new model response is starting
+                        if timer_running.load(Ordering::Relaxed) {
+                            stop_timer(&timer_running, &mut timer_handle);
+                        }
                         tool_used_in_turn = false;
                         last_tool_name = None;
                     }
