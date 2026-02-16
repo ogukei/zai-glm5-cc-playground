@@ -2,6 +2,15 @@ services:
   app:
     build:
       context: .
+      dockerfile: Dockerfile
+    working_dir: /workspace
+    environment:
+      - ZAI_API_KEY=${ZAI_API_KEY}
+    init: true
+  dev:
+    profiles: [dev]
+    build:
+      context: .
       dockerfile: .devcontainer/Dockerfile
     volumes:
       - .:/workspace:cached
@@ -9,4 +18,3 @@ services:
     environment:
       - ZAI_API_KEY=${ZAI_API_KEY}
     init: true
-    command: sleep infinity

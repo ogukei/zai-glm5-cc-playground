@@ -18,6 +18,32 @@ docker compose build
 ## Run
 
 ```bash
-export ZAI_API_KEY="your-key"
-docker compose run --rm app cargo run -- "explain how quantum computer works"
+ZAI_API_KEY="your-key" docker compose run --rm app "explain how quantum computer works"
+```
+
+Debug mode:
+
+```bash
+ZAI_API_KEY="your-key" docker compose run --rm app --debug "explain how quantum computer works"
+```
+
+## Development
+
+The `dev` profile provides a development environment with volume-mounted source code.
+
+```bash
+# Shell access
+docker compose --profile dev run --rm dev bash
+
+# Build and run during development
+ZAI_API_KEY="your-key" docker compose --profile dev run --rm dev cargo run -- "your prompt"
+```
+
+## Project Structure
+
+```
+Dockerfile                  # Production: builds release binary with ENTRYPOINT
+.devcontainer/Dockerfile    # Development: Rust toolchain + Claude CLI
+docker-compose.yml          # app (production) + dev profile (development)
+src/main.rs                 # Application source
 ```
