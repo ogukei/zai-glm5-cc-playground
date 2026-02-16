@@ -131,6 +131,7 @@ fn main() {
 
     let reader = BufReader::new(stdout);
     let mut in_thinking = false;
+    let mut in_tool = false;
     let mut has_streamed = false;
     let mut line_count = 0;
     let mut parsed_count = 0;
@@ -204,15 +205,31 @@ fn main() {
                         }
                         if block_type == Some("thinking") {
                             in_thinking = true;
+                            in_tool = false;
                             eprint!("{}", "[Thinking] ".dimmed());
+                            std::io::stderr().flush().ok();
+                        } else if block_type == Some("tool_use") {
+                            let tool_name = event["content_block"]["name"]
+                                .as_str().unwrap_or("unknown");
+                            if in_thinking {
+                                eprintln!();
+                                eprintln!("{}", "---".dimmed());
+                            }
+                            in_thinking = false;
+                            in_tool = true;
+                            eprintln!();
+                            eprint!("{}", format!("[Tool: {}] ", tool_name).dimmed());
                             std::io::stderr().flush().ok();
                         } else if block_type == Some("text") {
                             if in_thinking {
                                 eprintln!();
                                 eprintln!("{}", "---".dimmed());
-                                std::io::stderr().flush().ok();
+                            }
+                            if in_tool {
+                                eprintln!();
                             }
                             in_thinking = false;
+                            in_tool = false;
                         }
                     }
                     "content_block_delta" => {
@@ -233,11 +250,25 @@ fn main() {
                                     std::io::stdout().flush().ok();
                                 }
                             }
+                            "input_json_delta" => {
+                                if debug {
+                                    if let Some(json_fragment) = delta["partial_json"].as_str() {
+                                        eprint!("{}", json_fragment.dimmed());
+                                        std::io::stderr().flush().ok();
+                                    }
+                                }
+                            }
                             _ => {
                                 if debug {
                                     eprintln!("[DEBUG] Unknown delta type: {}", delta_type);
                                 }
                             }
+                        }
+                    }
+                    "content_block_stop" => {
+                        if in_tool {
+                            eprintln!();
+                            in_tool = false;
                         }
                     }
                     "message_stop" => {
@@ -273,6 +304,12 @@ fn main() {
                                         println!("{}", text);
                                         std::io::stdout().flush().ok();
                                     }
+                                }
+                                Some("tool_use") => {
+                                    let tool_name = block["name"]
+                                        .as_str().unwrap_or("unknown");
+                                    eprintln!("{}", format!("[Tool: {}]", tool_name).dimmed());
+                                    std::io::stderr().flush().ok();
                                 }
                                 _ => {
                                     if debug {

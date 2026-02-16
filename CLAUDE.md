@@ -23,7 +23,7 @@ docker compose --profile dev run --rm dev cargo check
 
 - Spawns `claude` CLI as subprocess with `--output-format stream-json`
 - Parses NDJSON lines: `system`, `stream_event`, `assistant`, `result`
-- Streams thinking to stderr (dimmed), text to stdout
+- Streams thinking to stderr (dimmed), tool use progress to stderr (dimmed), text to stdout
 - Signal handling (SIGINT/SIGTERM) + stdin EOF monitor for Ctrl-C in Docker
 - Binary built at `/workspace`, working directory at `/home/vscode/workspace`
 - `.workspace/` on host is mounted for persistent file storage (gitignored)
@@ -34,3 +34,8 @@ docker compose --profile dev run --rm dev cargo check
 
 - `clap` (CLI args), `serde_json` (NDJSON parsing), `colored` (terminal colors)
 - `signal-hook` + `libc` (signal handling for Docker PID 1)
+
+## Design Docs
+
+- `.claude/docs/0001-20260215-stream-json-parser-integration.md` — Initial stream-json parser design
+- `.claude/docs/0002-20260216-display-tool-use-progress.md` — Tool use progress display
