@@ -47,10 +47,13 @@ fn main() {
         });
     }
 
-    let api_key = std::env::var("ZAI_API_KEY").unwrap_or_else(|_| {
-        eprintln!("Error: ZAI_API_KEY environment variable is required.");
-        std::process::exit(1);
-    });
+    let api_key = match std::env::var("ZAI_API_KEY") {
+        Ok(key) if !key.is_empty() => key,
+        _ => {
+            eprintln!("Error: ZAI_API_KEY environment variable is required.");
+            std::process::exit(1);
+        }
+    };
 
     if debug {
         eprintln!("[DEBUG] ZAI_API_KEY length: {}", api_key.len());
